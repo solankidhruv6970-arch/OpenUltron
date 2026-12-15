@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -19,6 +20,7 @@ import okhttp3.Response;
 /**
  * Ultron's chat brain on the phone: anything that is not a phone command goes here.
  * Talks to any OpenAI-compatible chat endpoint; URL, key and model can be changed in the app.
+ * If no key is set and the default endpoint fails, a keyless plain-text endpoint is tried.
  */
 public class ChatBrain {
 
@@ -39,6 +41,7 @@ public class ChatBrain {
         String url = sp.getString("url", DEFAULT_URL);
         String key = sp.getString("key", "");
         String model = sp.getString("model", DEFAULT_MODEL);
+        String err = "";
         try {
             JSONArray msgs = new JSONArray();
             msgs.put(msg("system", SYSTEM));
@@ -56,23 +59,64 @@ public class ChatBrain {
             }
             try (Response r = HTTP.newCall(rb.build()).execute()) {
                 String s = r.body() != null ? r.body().string() : "";
-                if (!r.isSuccessful()) {
-                    return "ब्रेन से जवाब नहीं मिला (कोड " + r.code() + ")। AI ब्रेन बटन से सेटिंग जाँचिए।";
+                if (r.isSuccessful()) {
+                    String a = new JSONObject(s).getJSONArray("choices").getJSONObject(0)
+                            .getJSONObject("message").getString("content").trim();
+                    remember(q, a);
+                    return a;
                 }
-                String a = new JSONObject(s).getJSONArray("choices").getJSONObject(0)
-                        .getJSONObject("message").getString("content").trim();
-                synchronized (HIST) {
-                    HIST.add(new String[]{"user", q});
-                    HIST.add(new String[]{"assistant", a});
-                    while (HIST.size() > 8) {
-                        HIST.remove(0);
-                    }
-                }
-                return a;
+                err = "कोड " + r.code() + clip(s);
             }
         } catch (Exception e) {
-            return "ब्रेन तक पहुँच नहीं पाया। इंटरनेट जाँचिए।";
+            err = "त्रुटि: " + e.getClass().getSimpleName();
         }
+        if (key.isEmpty()) {
+            String a = fallback(q);
+            if (a != null) {
+                remember(q, a);
+                return a;
+            }
+        }
+        return "ब्रेन से जवाब नहीं मिला (" + err + ")। AI ब्रेन बटन से सेटिंग जाँचिए।";
+    }
+
+    private static String fallback(String q) {
+        try {
+            String text = q.length() > 400 ? q.substring(0, 400) : q;
+            String u = "https://text.pollinations.ai/" + enc(text) + "?system=" + enc(SYSTEM);
+            Request req = new Request.Builder().url(u).get().build();
+            try (Response r = HTTP.newCall(req).execute()) {
+                if (!r.isSuccessful() || r.body() == null) {
+                    return null;
+                }
+                String t = r.body().string().trim();
+                return t.isEmpty() ? null : t;
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void remember(String q, String a) {
+        synchronized (HIST) {
+            HIST.add(new String[]{"user", q});
+            HIST.add(new String[]{"assistant", a});
+            while (HIST.size() > 8) {
+                HIST.remove(0);
+            }
+        }
+    }
+
+    private static String enc(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+    }
+
+    private static String clip(String s) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        s = s.replace("\n", " ");
+        return " " + (s.length() > 120 ? s.substring(0, 120) : s);
     }
 
     private static JSONObject msg(String role, String content) throws Exception {
