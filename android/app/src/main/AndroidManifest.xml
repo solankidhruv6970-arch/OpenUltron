@@ -33,6 +33,22 @@
         </activity>
 
         <activity
+            android:name=".OfflineBrainActivity"
+            android:label="Ultron Brain"
+            android:exported="false" />
+
+        <activity-alias
+            android:name=".BrainSetupAlias"
+            android:targetActivity=".OfflineBrainActivity"
+            android:label="Ultron Brain"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
             android:name=".MainActivity"
             android:label="Ultron HUD"
             android:exported="false"

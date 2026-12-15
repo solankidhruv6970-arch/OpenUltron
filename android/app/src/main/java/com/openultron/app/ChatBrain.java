@@ -19,7 +19,8 @@ import okhttp3.Response;
 
 /**
  * Ultron's chat brain on the phone: anything that is not a phone command goes here.
- * Talks to any OpenAI-compatible chat endpoint; URL, key and model can be changed in the app.
+ * First choice is the on-device model (LocalBrain) when it is installed and switched on.
+ * Otherwise it talks to any OpenAI-compatible chat endpoint; URL, key and model can be changed in the app.
  * If no key is set and the default endpoint fails, a keyless plain-text endpoint is tried.
  */
 public class ChatBrain {
@@ -37,6 +38,12 @@ public class ChatBrain {
     private static final List<String[]> HIST = new ArrayList<>();
 
     public static String ask(Context c, String q) {
+        if (LocalBrain.isEnabled(c) && LocalBrain.isReady(c)) {
+            String local = LocalBrain.ask(c, q);
+            if (local != null && !local.isEmpty()) {
+                return local;
+            }
+        }
         SharedPreferences sp = c.getSharedPreferences("brain", Context.MODE_PRIVATE);
         String url = sp.getString("url", DEFAULT_URL);
         String key = sp.getString("key", "");

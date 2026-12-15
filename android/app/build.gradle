@@ -10,8 +10,8 @@ android {
         applicationId 'com.openultron.app'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
     }
 
     compileOptions {
@@ -22,6 +22,8 @@ android {
 
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // On-device brain (runs a small AI model inside the phone, no internet needed)
+    implementation 'com.google.mediapipe:tasks-genai:0.10.27'
 }
 
 // Bundle the real Ultron neural orb (frontend/src/lib/neuralOrb.ts) for the phone's WebView.
