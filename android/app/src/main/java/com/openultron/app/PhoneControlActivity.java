@@ -8,9 +8,11 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -40,6 +42,7 @@ import java.util.concurrent.Executors;
  * Main Ultron screen on the phone: the real neural orb, voice or typed input,
  * normal conversation (chat brain), phone control, and Ultron's Edge neural voice.
  * On first launch it also downloads Ultron's own offline brain in the background.
+ * With "लगातार सुनो" on, a foreground service keeps it listening when locked or in the background.
  */
 public class PhoneControlActivity extends Activity {
 
@@ -123,6 +126,15 @@ public class PhoneControlActivity extends Activity {
         continuous = new CheckBox(this);
         continuous.setText("लगातार सुनो");
         continuous.setTextColor(Color.WHITE);
+        continuous.setOnCheckedChangeListener((b, on) -> {
+            if (on) {
+                KeepAliveService.start(this);
+                askBatteryUnrestricted();
+                listen();
+            } else {
+                KeepAliveService.stop(this);
+            }
+        });
         row1.addView(access, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row1.addView(brainBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row1.addView(continuous, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
@@ -195,7 +207,7 @@ public class PhoneControlActivity extends Activity {
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CALL_PHONE}, 1);
         append("नमस्ते! ऑर्ब पर टैप करके बोलें या नीचे लिखें। मुझसे बात भी कर सकते हैं और फ़ोन भी चलवा सकते हैं। 'मदद' बोलकर देखें मैं क्या-क्या कर सकता हूँ।");
 
-        // Ultron's own brain: downloads itself once, in the background.
+        // Ultron's own brain: downloads itself once, in the background (even when locked).
         BrainBootstrap.start(this);
     }
 
@@ -204,6 +216,17 @@ public class PhoneControlActivity extends Activity {
         status.setText((on ? "फ़ोन कंट्रोल: चालू ✓"
                 : "फ़ोन कंट्रोल: बंद ✗  (Accessibility बटन दबाकर 'Ultron Phone Control' चालू करें)")
                 + "\n" + BrainBootstrap.statusLine(this));
+    }
+
+    private void askBatteryUnrestricted() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -225,8 +248,11 @@ public class PhoneControlActivity extends Activity {
 
     @Override
     protected void onPause() {
-        resumed = false;
-        handler.removeCallbacksAndMessages(null);
+        // With "लगातार सुनो" on, keep listening in the background and on the lock screen.
+        if (!continuous.isChecked()) {
+            resumed = false;
+            handler.removeCallbacksAndMessages(null);
+        }
         super.onPause();
     }
 
@@ -290,6 +316,7 @@ public class PhoneControlActivity extends Activity {
         try {
             stopPlayer();
             player = new MediaPlayer();
+            player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             player.setDataSource(f.getAbsolutePath());
             player.setOnPreparedListener(m -> {
                 setState(OrbView.SPEAKING, "बोल रहा हूँ...");
@@ -345,12 +372,42 @@ public class PhoneControlActivity extends Activity {
         final EditText url = field("API URL", sp.getString("url", ChatBrain.DEFAULT_URL));
         final EditText key = field("API key (ज़रूरत हो तो)", sp.getString("key", ""));
         final EditText model = field("Model", sp.getString("model", ChatBrain.DEFAULT_MODEL));
+
+        TextView hint = new TextView(this);
+        hint.setText("तेज़ दिमाग के लिए फ़्री key बनाइए (aistudio.google.com या console.groq.com), "
+                + "नीचे से सर्विस चुनिए और key चिपका दीजिए:");
+        hint.setTextSize(13);
+        box.addView(hint);
+
+        LinearLayout presets = new LinearLayout(this);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        final String[][] p = {
+                {"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash"},
+                {"Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"},
+                {"OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"},
+                {"Free", ChatBrain.DEFAULT_URL, ChatBrain.DEFAULT_MODEL}
+        };
+        for (final String[] x : p) {
+            Button b = new Button(this);
+            b.setAllCaps(false);
+            b.setTextSize(11);
+            b.setText(x[0]);
+            b.setOnClickListener(v -> {
+                url.setText(x[1]);
+                model.setText(x[2]);
+            });
+            presets.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        box.addView(presets);
         box.addView(url);
         box.addView(key);
         box.addView(model);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
         new AlertDialog.Builder(this)
                 .setTitle("AI ब्रेन (OpenAI जैसा API)")
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("सेव", (d, w) -> sp.edit()
                         .putString("url", url.getText().toString().trim())
                         .putString("key", key.getText().toString().trim())
@@ -458,6 +515,7 @@ public class PhoneControlActivity extends Activity {
         if (tts != null) {
             tts.shutdown();
         }
+        KeepAliveService.stop(this);
         pool.shutdown();
         super.onDestroy();
     }
