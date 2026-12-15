@@ -17,15 +17,13 @@
     </queries>
 
     <application
-        android:label="Bren"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:label="Ultron"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name=".PhoneControlActivity"
-            android:label="Bren"
+            android:label="Ultron"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -36,14 +34,14 @@
 
         <activity
             android:name=".MainActivity"
-            android:label="Bren HUD"
+            android:label="Ultron HUD"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <service
             android:name=".UltronAccessibilityService"
             android:exported="false"
-            android:label="Bren Phone Control"
+            android:label="Ultron Phone Control"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
