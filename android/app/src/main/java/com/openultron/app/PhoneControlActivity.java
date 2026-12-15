@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
 /**
  * Main Ultron screen on the phone: the real neural orb, voice or typed input,
  * normal conversation (chat brain), phone control, and Ultron's Edge neural voice.
+ * On first launch it also downloads Ultron's own offline brain in the background.
  */
 public class PhoneControlActivity extends Activity {
 
@@ -57,6 +58,16 @@ public class PhoneControlActivity extends Activity {
     private boolean resumed = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            if (resumed) {
+                handler.postDelayed(this, 2000);
+            }
+        }
+    };
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
@@ -183,15 +194,27 @@ public class PhoneControlActivity extends Activity {
 
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CALL_PHONE}, 1);
         append("नमस्ते! ऑर्ब पर टैप करके बोलें या नीचे लिखें। मुझसे बात भी कर सकते हैं और फ़ोन भी चलवा सकते हैं। 'मदद' बोलकर देखें मैं क्या-क्या कर सकता हूँ।");
+
+        // Ultron's own brain: downloads itself once, in the background.
+        BrainBootstrap.start(this);
+    }
+
+    private void refreshStatus() {
+        boolean on = UltronAccessibilityService.instance != null;
+        status.setText((on ? "फ़ोन कंट्रोल: चालू ✓"
+                : "फ़ोन कंट्रोल: बंद ✗  (Accessibility बटन दबाकर 'Ultron Phone Control' चालू करें)")
+                + "\n" + BrainBootstrap.statusLine(this));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
+        BrainBootstrap.start(this);
         boolean on = UltronAccessibilityService.instance != null;
-        status.setText(on ? "फ़ोन कंट्रोल: चालू ✓"
-                : "फ़ोन कंट्रोल: बंद ✗  (Accessibility बटन दबाकर 'Ultron Phone Control' चालू करें)");
+        refreshStatus();
+        handler.removeCallbacks(ticker);
+        handler.postDelayed(ticker, 2000);
         if (on) {
             info.setText("PC से कंट्रोल: http://" + localIp() + ":" + LocalControlServer.PORT
                     + "/command?q=...  token: " + LocalControlServer.getToken(this));
