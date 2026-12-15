@@ -2,9 +2,12 @@ package com.openultron.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,6 +26,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -33,8 +37,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Main Ultron screen on the phone: glowing orb, voice or typed commands,
- * and full phone control. Works with no internet and no API key.
+ * Main Ultron screen on the phone: the real neural orb, voice or typed input,
+ * normal conversation (chat brain), phone control, and Ultron's Edge neural voice.
  */
 public class PhoneControlActivity extends Activity {
 
@@ -48,6 +52,7 @@ public class PhoneControlActivity extends Activity {
     private CheckBox continuous;
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
+    private MediaPlayer player;
     private boolean ttsReady = false;
     private boolean resumed = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -68,7 +73,7 @@ public class PhoneControlActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("U L T R O N");
-        title.setTextColor(Color.parseColor("#00E5FF"));
+        title.setTextColor(Color.parseColor("#FF2A1F"));
         title.setTextSize(20);
         title.setGravity(Gravity.CENTER);
         root.addView(title, new LinearLayout.LayoutParams(
@@ -100,24 +105,29 @@ public class PhoneControlActivity extends Activity {
         access.setAllCaps(false);
         access.setText("Accessibility");
         access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        Button brainBtn = new Button(this);
+        brainBtn.setAllCaps(false);
+        brainBtn.setText("AI ब्रेन");
+        brainBtn.setOnClickListener(v -> brainDialog());
         continuous = new CheckBox(this);
         continuous.setText("लगातार सुनो");
         continuous.setTextColor(Color.WHITE);
         row1.addView(access, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row1.addView(continuous, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row1.addView(brainBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row1.addView(continuous, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
         root.addView(row1);
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
         input = new EditText(this);
-        input.setHint("कमांड लिखें, जैसे: WhatsApp खोलो");
+        input.setHint("बात करें या कमांड दें, जैसे: WhatsApp खोलो");
         input.setHintTextColor(Color.parseColor("#6B7280"));
         input.setTextColor(Color.WHITE);
         input.setSingleLine(true);
         Button send = new Button(this);
         send.setAllCaps(false);
-        send.setText("चलाओ");
+        send.setText("भेजो");
         send.setOnClickListener(v -> {
             String cmd = input.getText().toString().trim();
             input.setText("");
@@ -143,17 +153,14 @@ public class PhoneControlActivity extends Activity {
         info.setTextSize(11);
         root.addView(info);
 
-        Button hud = new Button(this);
-        hud.setAllCaps(false);
-        hud.setText("PC वाला Ultron HUD खोलें (वैकल्पिक)");
-        hud.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)));
-        root.addView(hud);
-
         setContentView(root);
 
+        // Backup voice, used only if the Ultron neural voice can't be reached.
         tts = new TextToSpeech(this, st -> {
             if (st == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("hi", "IN"));
+                tts.setPitch(0.6f);
+                tts.setSpeechRate(0.9f);
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
                     public void onStart(String id) {
@@ -175,7 +182,7 @@ public class PhoneControlActivity extends Activity {
         });
 
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CALL_PHONE}, 1);
-        append("नमस्ते! ऑर्ब पर टैप करके बोलें या नीचे लिखें। 'मदद' बोलकर देखें मैं क्या-क्या कर सकता हूँ।");
+        append("नमस्ते! ऑर्ब पर टैप करके बोलें या नीचे लिखें। मुझसे बात भी कर सकते हैं और फ़ोन भी चलवा सकते हैं। 'मदद' बोलकर देखें मैं क्या-क्या कर सकता हूँ।");
     }
 
     @Override
@@ -226,9 +233,11 @@ public class PhoneControlActivity extends Activity {
 
     private void execute(final String cmd) {
         append("▶ " + cmd);
-        setState(OrbView.BUSY, "काम कर रहा हूँ...");
+        setState(OrbView.BUSY, "सोच रहा हूँ...");
         pool.execute(() -> {
-            final String r = CommandEngine.run(PhoneControlActivity.this, cmd);
+            final String r = CommandRouter.isCommand(PhoneControlActivity.this, cmd)
+                    ? CommandEngine.run(PhoneControlActivity.this, cmd)
+                    : ChatBrain.ask(PhoneControlActivity.this, cmd);
             runOnUiThread(() -> {
                 append("◀ " + r);
                 speak(r);
@@ -236,12 +245,65 @@ public class PhoneControlActivity extends Activity {
         });
     }
 
-    private void speak(String s) {
-        if (ttsReady && s != null) {
-            String t = s.length() > 160 ? s.substring(0, 160) : s;
-            tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "ultron");
+    private void speak(final String s) {
+        if (s == null || s.isEmpty()) {
+            afterSpeech();
+            return;
+        }
+        final String t = s.length() > 400 ? s.substring(0, 400) : s;
+        pool.execute(() -> {
+            final File f = EdgeTts.synth(PhoneControlActivity.this, t);
+            runOnUiThread(() -> {
+                if (f != null) {
+                    play(f);
+                } else {
+                    backupVoice(t);
+                }
+            });
+        });
+    }
+
+    private void play(final File f) {
+        try {
+            stopPlayer();
+            player = new MediaPlayer();
+            player.setDataSource(f.getAbsolutePath());
+            player.setOnPreparedListener(m -> {
+                setState(OrbView.SPEAKING, "बोल रहा हूँ...");
+                m.start();
+                f.delete();
+            });
+            player.setOnCompletionListener(m -> {
+                stopPlayer();
+                afterSpeech();
+            });
+            player.setOnErrorListener((m, what, extra) -> {
+                stopPlayer();
+                afterSpeech();
+                return true;
+            });
+            player.prepareAsync();
+        } catch (Exception e) {
+            stopPlayer();
+            backupVoice("");
+        }
+    }
+
+    private void backupVoice(String t) {
+        if (ttsReady && !t.isEmpty()) {
+            tts.speak(t.length() > 160 ? t.substring(0, 160) : t, TextToSpeech.QUEUE_FLUSH, null, "ultron");
         } else {
             afterSpeech();
+        }
+    }
+
+    private void stopPlayer() {
+        if (player != null) {
+            try {
+                player.release();
+            } catch (Exception ignored) {
+            }
+            player = null;
         }
     }
 
@@ -250,6 +312,37 @@ public class PhoneControlActivity extends Activity {
         if (continuous.isChecked() && resumed) {
             handler.postDelayed(() -> listen(), 400);
         }
+    }
+
+    private void brainDialog() {
+        final SharedPreferences sp = getSharedPreferences("brain", MODE_PRIVATE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText url = field("API URL", sp.getString("url", ChatBrain.DEFAULT_URL));
+        final EditText key = field("API key (ज़रूरत हो तो)", sp.getString("key", ""));
+        final EditText model = field("Model", sp.getString("model", ChatBrain.DEFAULT_MODEL));
+        box.addView(url);
+        box.addView(key);
+        box.addView(model);
+        new AlertDialog.Builder(this)
+                .setTitle("AI ब्रेन (OpenAI जैसा API)")
+                .setView(box)
+                .setPositiveButton("सेव", (d, w) -> sp.edit()
+                        .putString("url", url.getText().toString().trim())
+                        .putString("key", key.getText().toString().trim())
+                        .putString("model", model.getText().toString().trim())
+                        .apply())
+                .setNegativeButton("रद्द", null)
+                .show();
+    }
+
+    private EditText field(String hint, String value) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(value);
+        e.setSingleLine(true);
+        return e;
     }
 
     private void listen() {
@@ -266,6 +359,7 @@ public class PhoneControlActivity extends Activity {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new Listener());
         }
+        stopPlayer();
         if (ttsReady) {
             tts.stop();
         }
@@ -334,6 +428,7 @@ public class PhoneControlActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        stopPlayer();
         if (recognizer != null) {
             recognizer.destroy();
         }
