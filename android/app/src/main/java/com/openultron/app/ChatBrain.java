@@ -38,6 +38,11 @@ public class ChatBrain {
     private static final List<String[]> HIST = new ArrayList<>();
 
     public static String ask(Context c, String q) {
+        // Multi-step jobs ("एजेंट ...", CapCut editing, ...) and "रुको" go to the agent.
+        String agent = AgentBrain.handle(c, q);
+        if (agent != null) {
+            return agent;
+        }
         if (LocalBrain.isEnabled(c) && LocalBrain.isReady(c)) {
             String local = LocalBrain.ask(c, q);
             if (local != null && !local.isEmpty()) {
