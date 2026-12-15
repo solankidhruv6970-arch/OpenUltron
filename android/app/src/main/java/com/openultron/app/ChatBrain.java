@@ -19,9 +19,9 @@ import okhttp3.Response;
 
 /**
  * Ultron's chat brain on the phone: anything that is not a phone command goes here.
- * First choice is the on-device model (LocalBrain) when it is installed and switched on.
- * Otherwise it talks to any OpenAI-compatible chat endpoint; URL, key and model can be changed in the app.
- * If no key is set and the default endpoint fails, a keyless plain-text endpoint is tried.
+ * First choice is the on-device model (LocalBrain), which downloads itself on first launch.
+ * Only if that is not ready yet does it try an OpenAI-compatible chat endpoint
+ * (URL, key and model can be changed in the app).
  */
 public class ChatBrain {
 
@@ -43,6 +43,7 @@ public class ChatBrain {
         if (agent != null) {
             return agent;
         }
+        BrainBootstrap.start(c);
         if (LocalBrain.isEnabled(c) && LocalBrain.isReady(c)) {
             String local = LocalBrain.ask(c, q);
             if (local != null && !local.isEmpty()) {
@@ -88,6 +89,12 @@ public class ChatBrain {
                 remember(q, a);
                 return a;
             }
+        }
+        if (LocalBrain.isEnabled(c)) {
+            if (LocalBrain.isReady(c)) {
+                return "ऑफ़लाइन दिमाग चला नहीं (" + LocalBrain.lastError + ")। AI ब्रेन बटन से देखिए।";
+            }
+            return BrainBootstrap.statusLine(c) + " पूरा होते ही मैं बात कर पाऊँगा।";
         }
         return "ब्रेन से जवाब नहीं मिला (" + err + ")। AI ब्रेन बटन से सेटिंग जाँचिए।";
     }
