@@ -23,8 +23,8 @@ android {
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     // On-device brain (runs a small AI model inside the phone, no internet needed).
-    // 0.10.24 is the last line built for Java 17 (newer ones need Java 21).
-    implementation 'com.google.mediapipe:tasks-genai:0.10.24'
+    // runtimeOnly + reflection in LocalBrain: the compiler never has to read this library.
+    runtimeOnly 'com.google.mediapipe:tasks-genai:0.10.24'
 }
 
 // Bundle the real Ultron neural orb (frontend/src/lib/neuralOrb.ts) for the phone's WebView.
@@ -37,5 +37,3 @@ tasks.register('bundleOrb', Exec) {
 tasks.named('preBuild') {
     dependsOn 'bundleOrb'
 }
-
-// rebuild trigger 1

@@ -3,12 +3,12 @@ package com.openultron.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import com.google.mediapipe.tasks.genai.llminference.LlmInference;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +20,8 @@ import okhttp3.Response;
 /**
  * Ultron's own brain: a small AI model that runs inside the phone (no internet, no API key).
  * The model file is downloaded once (or picked from the phone) and kept in app storage.
+ * The MediaPipe LLM library is called through reflection so the build does not depend on
+ * which Java version that library was compiled with.
  */
 public final class LocalBrain {
 
@@ -31,6 +33,8 @@ public final class LocalBrain {
             "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/"
                     + "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task";
 
+    private static final String PKG = "com.google.mediapipe.tasks.genai.llminference.";
+
     private static final String SYSTEM = "You are Ultron, a calm, confident voice assistant living inside "
             + "the user's phone. Reply in the same language the user speaks (Hindi, Hinglish or English). "
             + "Answer in one or two short sentences. No lists, no markdown, no emojis.";
@@ -39,7 +43,8 @@ public final class LocalBrain {
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build();
     private static final List<String[]> HIST = new ArrayList<>();
 
-    private static LlmInference engine;
+    private static Object engine;
+    private static Class<?> engineClass;
     private static String enginePath = "";
 
     public static volatile String lastError = "";
@@ -155,12 +160,37 @@ public final class LocalBrain {
     private static void closeEngine() {
         if (engine != null) {
             try {
-                engine.close();
+                engineClass.getMethod("close").invoke(engine);
             } catch (Throwable ignored) {
             }
             engine = null;
+            engineClass = null;
             enginePath = "";
         }
+    }
+
+    // ---- calling the MediaPipe library by name ----
+
+    private static Object callByName(Class<?> cls, Object target, String name, Object... args) throws Exception {
+        for (Method m : cls.getMethods()) {
+            if (m.getName().equals(name) && m.getParameterTypes().length == args.length) {
+                return m.invoke(target, args);
+            }
+        }
+        throw new NoSuchMethodException(cls.getSimpleName() + "." + name);
+    }
+
+    private static void createEngine(Context c, String path) throws Exception {
+        Class<?> llm = Class.forName(PKG + "LlmInference");
+        Class<?> optsCls = Class.forName(PKG + "LlmInference$LlmInferenceOptions");
+        Class<?> builderCls = Class.forName(PKG + "LlmInference$LlmInferenceOptions$Builder");
+        Object builder = callByName(optsCls, null, "builder");
+        callByName(builderCls, builder, "setModelPath", path);
+        callByName(builderCls, builder, "setMaxTokens", Integer.valueOf(512));
+        Object opts = callByName(builderCls, builder, "build");
+        engine = callByName(llm, null, "createFromOptions", c.getApplicationContext(), opts);
+        engineClass = llm;
+        enginePath = path;
     }
 
     // ---- thinking ----
@@ -171,15 +201,11 @@ public final class LocalBrain {
             String path = modelFile(c).getAbsolutePath();
             if (engine == null || !enginePath.equals(path)) {
                 closeEngine();
-                LlmInference.LlmInferenceOptions opts = LlmInference.LlmInferenceOptions.builder()
-                        .setModelPath(path)
-                        .setMaxTokens(512)
-                        .build();
-                engine = LlmInference.createFromOptions(c.getApplicationContext(), opts);
-                enginePath = path;
+                createEngine(c, path);
             }
             String question = q.length() > 300 ? q.substring(0, 300) : q;
-            String out = clean(engine.generateResponse(buildPrompt(c, question)));
+            Object raw = callByName(engineClass, engine, "generateResponse", buildPrompt(c, question));
+            String out = clean(raw == null ? "" : raw.toString());
             if (out.isEmpty()) {
                 lastError = "मॉडल ने खाली जवाब दिय";
                 return null;
@@ -189,8 +215,12 @@ public final class LocalBrain {
             return out;
         } catch (Throwable t) {
             closeEngine();
-            String m = t.getMessage();
-            lastError = t.getClass().getSimpleName() + (m == null ? "" : ": " + m);
+            Throwable root = (t instanceof InvocationTargetException && t.getCause() != null) ? t.getCause() : t;
+            String m = root.getMessage();
+            if (m != null && m.length() > 160) {
+                m = m.substring(0, 160);
+            }
+            lastError = root.getClass().getSimpleName() + (m == null ? "" : ": " + m);
             return null;
         }
     }
