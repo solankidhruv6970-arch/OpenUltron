@@ -37,8 +37,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Main Ultron screen on the phone: the real neural orb, voice or typed input,
- * normal conversation (chat brain), phone control, and Ultron's Edge neural voice.
+ * Main Bren screen on the phone: the neural orb, voice or typed input,
+ * normal conversation (chat brain), phone control, and Bren's Edge neural voice.
  */
 public class PhoneControlActivity extends Activity {
 
@@ -72,7 +72,7 @@ public class PhoneControlActivity extends Activity {
         root.setPadding(dp(16), dp(32), dp(16), dp(12));
 
         TextView title = new TextView(this);
-        title.setText("U L T R O N");
+        title.setText("B R E N");
         title.setTextColor(Color.parseColor("#FF2A1F"));
         title.setTextSize(20);
         title.setGravity(Gravity.CENTER);
@@ -155,7 +155,7 @@ public class PhoneControlActivity extends Activity {
 
         setContentView(root);
 
-        // Backup voice, used only if the Ultron neural voice can't be reached.
+        // Backup voice, used only if the neural voice can't be reached.
         tts = new TextToSpeech(this, st -> {
             if (st == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("hi", "IN"));
@@ -191,7 +191,7 @@ public class PhoneControlActivity extends Activity {
         resumed = true;
         boolean on = UltronAccessibilityService.instance != null;
         status.setText(on ? "फ़ोन कंट्रोल: चालू ✓"
-                : "फ़ोन कंट्रोल: बंद ✗  (Accessibility बटन दबाकर 'Ultron Phone Control' चालू करें)");
+                : "फ़ोन कंट्रोल: बंद ✗  (Accessibility बटन दबाकर 'Bren Phone Control' चालू करें)");
         if (on) {
             info.setText("PC से कंट्रोल: http://" + localIp() + ":" + LocalControlServer.PORT
                     + "/command?q=...  token: " + LocalControlServer.getToken(this));

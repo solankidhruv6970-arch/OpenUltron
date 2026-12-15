@@ -18,7 +18,7 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 /**
- * Ultron's chat brain on the phone: anything that is not a phone command goes here.
+ * Bren's chat brain on the phone: anything that is not a phone command goes here.
  * Talks to any OpenAI-compatible chat endpoint; URL, key and model can be changed in the app.
  * If no key is set and the default endpoint fails, a keyless plain-text endpoint is tried.
  */
@@ -27,7 +27,7 @@ public class ChatBrain {
     public static final String DEFAULT_URL = "https://text.pollinations.ai/openai";
     public static final String DEFAULT_MODEL = "openai";
 
-    private static final String SYSTEM = "You are Ultron, a calm, deep-voiced, confident voice assistant "
+    private static final String SYSTEM = "You are Bren, a calm, deep-voiced, confident voice assistant "
             + "living inside the user's phone. Reply in the language the user speaks (Hindi, Hinglish or "
             + "English). Keep every reply to one or two short spoken sentences. No markdown, no emojis, "
             + "no lists. You can open apps and control the phone when asked; for chat, just talk.";
