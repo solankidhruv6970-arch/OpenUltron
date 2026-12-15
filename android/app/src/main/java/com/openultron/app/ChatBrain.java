@@ -7,8 +7,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
@@ -19,22 +22,25 @@ import okhttp3.Response;
 
 /**
  * Ultron's chat brain on the phone: anything that is not a phone command goes here.
- * First choice is the on-device model (LocalBrain), which downloads itself on first launch.
- * Only if that is not ready yet does it try an OpenAI-compatible chat endpoint
- * (URL, key and model can be changed in the app).
+ * Order: multi-step agent jobs first, then the online brain (much smarter; your own API key
+ * from the AI ब्रेन button, or the free default), and only when there is no internet or the
+ * online brain fails, the small on-device model (LocalBrain).
  */
 public class ChatBrain {
 
     public static final String DEFAULT_URL = "https://text.pollinations.ai/openai";
     public static final String DEFAULT_MODEL = "openai";
 
-    private static final String SYSTEM = "You are Ultron, a calm, deep-voiced, confident voice assistant "
-            + "living inside the user's phone. Reply in the language the user speaks (Hindi, Hinglish or "
-            + "English). Keep every reply to one or two short spoken sentences. No markdown, no emojis, "
-            + "no lists. You can open apps and control the phone when asked; for chat, just talk.";
+    private static final String SYSTEM = "You are Ultron, a calm, deep-voiced, confident and very capable "
+            + "voice assistant living inside the user's phone, like a sharp personal assistant. Think "
+            + "carefully and answer correctly. Reply in the language the user speaks (Hindi, Hinglish or "
+            + "English). Your answer is spoken aloud, so keep it short: one to three sentences unless the "
+            + "user asks for detail. No markdown, no emojis, no lists, no asterisks. If you are not sure, "
+            + "say so honestly instead of guessing. You can open apps and control the phone when asked; "
+            + "for normal questions and chat, just talk.";
 
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build();
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
     private static final List<String[]> HIST = new ArrayList<>();
 
     public static String ask(Context c, String q) {
@@ -44,27 +50,46 @@ public class ChatBrain {
             return agent;
         }
         BrainBootstrap.start(c);
+
+        // 1. Online brain: smartest option.
+        StringBuilder err = new StringBuilder();
+        String online = online(c, q, err);
+        if (online != null) {
+            remember(q, online);
+            return online;
+        }
+
+        // 2. On-device brain: works with no internet.
         if (LocalBrain.isEnabled(c) && LocalBrain.isReady(c)) {
             String local = LocalBrain.ask(c, q);
             if (local != null && !local.isEmpty()) {
                 return local;
             }
+            return "ऑफ़लाइन दिमाग चला नहीं (" + LocalBrain.lastError + ")। AI ब्रेन बटन से देखिए।";
         }
+        if (LocalBrain.isEnabled(c)) {
+            return BrainBootstrap.statusLine(c) + " पूरा होते ही बिना इंटरनेट के भी बात कर पाऊँगा।";
+        }
+        return "ब्रेन से जवाब नहीं मिला (" + err + ")। इंटरनेट या AI ब्रेन बटन की सेटिंग जाँचिए।";
+    }
+
+    private static String online(Context c, String q, StringBuilder err) {
         SharedPreferences sp = c.getSharedPreferences("brain", Context.MODE_PRIVATE);
         String url = sp.getString("url", DEFAULT_URL);
         String key = sp.getString("key", "");
         String model = sp.getString("model", DEFAULT_MODEL);
-        String err = "";
         try {
             JSONArray msgs = new JSONArray();
-            msgs.put(msg("system", SYSTEM));
+            String now = new SimpleDateFormat("EEEE, d MMMM yyyy, hh:mm a", Locale.ENGLISH).format(new Date());
+            msgs.put(msg("system", SYSTEM + " Current date and time: " + now + "."));
             synchronized (HIST) {
                 for (String[] h : HIST) {
                     msgs.put(msg(h[0], h[1]));
                 }
             }
             msgs.put(msg("user", q));
-            JSONObject body = new JSONObject().put("model", model).put("messages", msgs).put("max_tokens", 200);
+            JSONObject body = new JSONObject().put("model", model).put("messages", msgs)
+                    .put("max_tokens", 350).put("temperature", 0.6);
             Request.Builder rb = new Request.Builder().url(url)
                     .post(RequestBody.create(body.toString(), MediaType.parse("application/json")));
             if (!key.isEmpty()) {
@@ -75,28 +100,19 @@ public class ChatBrain {
                 if (r.isSuccessful()) {
                     String a = new JSONObject(s).getJSONArray("choices").getJSONObject(0)
                             .getJSONObject("message").getString("content").trim();
-                    remember(q, a);
-                    return a;
+                    if (!a.isEmpty()) {
+                        return a;
+                    }
                 }
-                err = "कोड " + r.code() + clip(s);
+                err.append("कोड ").append(r.code()).append(clip(s));
             }
         } catch (Exception e) {
-            err = "त्रुटि: " + e.getClass().getSimpleName();
+            err.append("त्रुटि: ").append(e.getClass().getSimpleName());
         }
         if (key.isEmpty()) {
-            String a = fallback(q);
-            if (a != null) {
-                remember(q, a);
-                return a;
-            }
+            return fallback(q);
         }
-        if (LocalBrain.isEnabled(c)) {
-            if (LocalBrain.isReady(c)) {
-                return "ऑफ़लाइन दिमाग चला नहीं (" + LocalBrain.lastError + ")। AI ब्रेन बटन से देखिए।";
-            }
-            return BrainBootstrap.statusLine(c) + " पूरा होते ही मैं बात कर पाऊँगा।";
-        }
-        return "ब्रेन से जवाब नहीं मिला (" + err + ")। AI ब्रेन बटन से सेटिंग जाँचिए।";
+        return null;
     }
 
     private static String fallback(String q) {
@@ -120,7 +136,7 @@ public class ChatBrain {
         synchronized (HIST) {
             HIST.add(new String[]{"user", q});
             HIST.add(new String[]{"assistant", a});
-            while (HIST.size() > 8) {
+            while (HIST.size() > 12) {
                 HIST.remove(0);
             }
         }
