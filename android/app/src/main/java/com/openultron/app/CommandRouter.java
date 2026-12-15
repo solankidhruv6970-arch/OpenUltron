@@ -26,6 +26,9 @@ public class CommandRouter {
     };
 
     public static boolean isCommand(Context c, String raw) {
+        if (AgentBrain.wantsAgent(raw)) {
+            return false;
+        }
         String n = raw.toLowerCase(Locale.ROOT).replaceAll("[।?!.,]", " ").replaceAll("\\s+", " ").trim();
         if (n.isEmpty()) {
             return false;
